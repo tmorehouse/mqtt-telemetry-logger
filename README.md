@@ -262,64 +262,64 @@ On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` d
 Create these four exact tab names in the target Google Spreadsheet with header rows in Row 1:
 
 #### 1. Tab `Sensor_Daily`
-- **Column A: (`Date`)** `YYYY-MM-DD` in configured `timezone`
-- **Column B: (`Sensor Name`):**
-- **Column C: (`Area`)**
-- **Column D: (`Sub Area`)**
-- **Column E: (`Precision Tier`)**
-- **Column F: (`MQTT Topic`)**
-- **Column G: (`Match Key`)**
-- **Column H: (`Match Value`)**
-- **Column I: (`Metric`)**
-- **Column J: (`Unit`)**
-- **Column K: (`Samples`)**
-- **Column L: (`Average`)**
-- **Column M: (`Min`)**
-- **Column N: (`Max`)**
-- **Column O: (`Sum`)**
+- **Column A:** `Date` `YYYY-MM-DD` in configured `timezone`
+- **Column B:** `Sensor Name`
+- **Column C:** `Area`
+- **Column D:** `Sub Area`
+- **Column E:** `Precision Tier`
+- **Column F:** `MQTT Topic`
+- **Column G:** `Match Key`
+- **Column H:** `Match Value`
+- **Column I:** `Metric`
+- **Column J:** `Unit`
+- **Column K:** `Samples`
+- **Column L:** `Average`
+- **Column M:** `Min`
+- **Column N:** `Max`
+- **Column O:** `Sum`
 
 #### 2. Tab `Sensor_Hourly`
-- **Column A: (`Hour (UTC)`)** `YYYY-MM-DDTHH:00:00Z` UTC
-- **Column B: (`Sensor Name`):**
-- **Column C: (`Area`)**
-- **Column D: (`Sub Area`)**
-- **Column E: (`Precision Tier`)**
-- **Column F: (`MQTT Topic`)**
-- **Column G: (`Match Key`)**
-- **Column H: (`Match Value`)**
-- **Column I: (`Metric`)**
-- **Column J: (`Unit`)**
-- **Column K: (`Samples`)**
-- **Column L: (`Average`)**
-- **Column M: (`Min`)**
-- **Column N: (`Max`)**
-- **Column O: (`Sum`)**
-- **Column P: (`Local Time`)** `YYYY-MM-DD hh:mm` in configured `timezone`
+- **Column A:** `Hour (UTC)` `YYYY-MM-DDTHH:00:00Z` UTC
+- **Column B:** `Sensor Name`
+- **Column C:** `Area`
+- **Column D:** `Sub Area`
+- **Column E:** `Precision Tier`
+- **Column F:** `MQTT Topic`
+- **Column G:** `Match Key`
+- **Column H:** `Match Value`
+- **Column I:** `Metric`
+- **Column J:** `Unit`
+- **Column K:** `Samples`
+- **Column L:** `Average`
+- **Column M:** `Min`
+- **Column N:** `Max`
+- **Column O:** `Sum`
+- **Column P:** `Local Time` `YYYY-MM-DD hh:mm` in configured `timezone`
 
 #### 3. Tab `Meter_Daily`
-- **Column A: (`Date`)** `YYYY-MM-DD` in configured `timezone`
-- **Column B: (`Name`)**
-- **Column C: (`Meter Type`)**
-- **Column D: (`MQTT Topic`)**
-- **Column E: (`Match Key`)**
-- **Column F: (`Match Value`)**
-- **Column G: (`Unit`)**
-- **Column H: (`Start Reading`)**
-- **Column I: (`End Reading`)**
-- **Column J: (`Consumption`)**
+- **Column A:** `Date` `YYYY-MM-DD` in configured `timezone`
+- **Column B:** `Name`
+- **Column C:** `Meter Type`
+- **Column D:** `MQTT Topic`
+- **Column E:** `Match Key`
+- **Column F:** `Match Value`
+- **Column G:** `Unit`
+- **Column H:** `Start Reading`
+- **Column I:** `End Reading`
+- **Column J:** `Consumption`
 
 #### 4. Tab `Meter_Hourly`
-- **Column A: (`Hour (UTC)`)** `YYYY-MM-DDTHH:00:00Z` UTC
-- **Column B: (`Name`)**
-- **Column C: (`Meter Type`)**
-- **Column D: (`MQTT Topic`)**
-- **Column E: (`Match Key`)**
-- **Column F: (`Match Value`)**
-- **Column G: (`Unit`)**
-- **Column H: (`Start Reading`)**
-- **Column I: (`End Reading`)**
-- **Column J: (`Consumption`)**
-- **Column K: (`Local Time`)** `YYYY-MM-DD hh:mm` in configured `timezone`
+- **Column A:** `Hour (UTC)` `YYYY-MM-DDTHH:00:00Z` UTC
+- **Column B:** `Name`
+- **Column C:** `Meter Type`
+- **Column D:** `MQTT Topic`
+- **Column E:** `Match Key`
+- **Column F:** `Match Value`
+- **Column G:** `Unit`
+- **Column H:** `Start Reading`
+- **Column I:** `End Reading`
+- **Column J:** `Consumption`
+- **Column K:** `Local Time` `YYYY-MM-DD hh:mm` in configured `timezone`
 
 ---
 
