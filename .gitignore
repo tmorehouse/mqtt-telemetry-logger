@@ -1,0 +1,17 @@
+# Secrets and local device state
+config.yaml
+google-credentials.json
+db/*
+
+# Virtual environment & Python cache
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Logs and local backups
+*.log
+*.old
+*.bak
+*.swp
+.DS_Store 

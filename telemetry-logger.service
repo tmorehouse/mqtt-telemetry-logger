@@ -1,0 +1,17 @@
+[Unit]
+Description=MQTT-to-SQLite Telemetry Logger
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+Group=YOUR_USER
+WorkingDirectory=/path/to/mqtt-telemetry-logger
+ExecStart=/path/to/mqtt-telemetry-logger/venv/bin/python3 /path/to/mqtt-telemetry-logger/telemetry-logger.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

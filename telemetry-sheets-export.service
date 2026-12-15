@@ -1,0 +1,11 @@
+[Unit]
+Description=Export SQLite Telemetry Rollups to Google Sheets
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=YOUR_USER
+Group=YOUR_USER
+WorkingDirectory=/path/to/mqtt-telemetry-logger
+ExecStart=/path/to/mqtt-telemetry-logger/venv/bin/python3 /path/to/mqtt-telemetry-logger/export_sheets.py

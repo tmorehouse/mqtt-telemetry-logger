@@ -1,0 +1,164 @@
+timezone: America/Toronto
+
+mqtt:
+  host: 127.0.0.1
+  port: 1883
+  user: <mqtt_user>
+  password: <mqtt_pass>
+
+database:
+  path: /path/to/mqtt-telemetry-logger/db/telemetry.db
+  retention_days: 90
+  hourly_retention_days: 3650   # 10 years (0 or null = keep forever)
+  daily_retention_days: 0       # 0 or null = keep forever (e.g., 3650 for 10 years)
+
+logging:
+  level: INFO   # Set to DEBUG to log every published summary/rollup payload
+
+sheets:
+  enabled: true
+  credentials_path: /path/to/mqtt-telemetry-logger/google-credentials.json
+  spreadsheet_id: <your_google_spreadsheet_id>
+  hourly_retention_days: 180
+
+meters:
+  - topic: rtl_433/devices/SCMplus/103678689
+    name: Natural Gas Meter
+    meter_type: gas
+    fields:
+      consumption:
+        key: Consumption
+        scale: 0.01
+        unit: m3
+    summary_topic: home/telemetry/gas/summary
+
+sensors:
+  # --- Outdoor Sensors ---
+  - topic: rtl_433/devices/Nexus-TH/+
+    match:
+      key: channel
+      value: 1
+    name: Outdoor Temp & Humidity
+    area: outside
+    sub_area: "Back Yard"
+    fields:
+      temperature:
+        key: temperature_C
+        unit: C
+      humidity:
+        key: humidity
+        unit: "%"
+
+  - topic: rtl_433/devices/LaCrosse-W1/9083025
+    name: Outdoor Anemometer
+    area: outside
+    sub_area: 
+    fields:
+      wind_speed:
+        key: wind_avg_km_h
+        unit: km/h
+    summary_topic: home/telemetry/outdoor/wind/summary
+
+  # --- Indoor Midea Appliances ---
+  - topic: midea/dehum/6C2224Z7BN/state
+    name: Dehumidifier
+    area: basement
+    sub_area: 
+    fields:
+      temperature:
+        key: temperature
+        unit: C
+      humidity:
+        key: humidity
+        unit: "%"
+
+  - topic: midea/humidifier/6B2225995J/state
+    name: Upstairs Humidifier
+    area: upstairs
+    sub_area: 
+    fields:
+      temperature:
+        key: temperature
+        unit: C
+      humidity:
+        key: humidity
+        unit: "%"
+
+  - topic: midea/humidifier/6B222599VG/state
+    name: Downstairs Humidifier
+    area: downstairs
+    sub_area: 
+    fields:
+      temperature:
+        key: temperature
+        unit: C
+      humidity:
+        key: humidity
+        unit: "%"
+
+  # --- Qolsys PowerG Temperature Sensors (Coarse Tier, F -> C) ---
+  - topic: qolsys/v1/iq_panel/zone/2
+    name: Kitchen Motion Detector
+    area: downstairs
+    sub_area: kitchen
+    precision_tier: coarse
+    fields:
+      temperature:
+        key: attributes.powerg_temperature
+        unit: F
+
+  - topic: qolsys/v1/iq_panel/zone/4
+    name: Foyer Motion
+    area: downstairs
+    sub_area: foyer
+    precision_tier: coarse
+    fields:
+      temperature:
+        key: attributes.powerg_temperature
+        unit: F
+
+  - topic: qolsys/v1/iq_panel/zone/9
+    name: Foyer Smoke Detector
+    area: downstairs
+    sub_area: foyer
+    precision_tier: coarse
+    fields:
+      temperature:
+        key: attributes.powerg_temperature
+        unit: F
+
+  - topic: qolsys/v1/iq_panel/zone/12
+    name: Upstairs Smoke Detector
+    area: upstairs
+    sub_area: hallway
+    precision_tier: coarse
+    fields:
+      temperature:
+        key: attributes.powerg_temperature
+        unit: F
+
+  - topic: qolsys/v1/iq_panel/zone/13
+    name: Back Porch Glass Break
+    area: back porch
+    sub_area: 
+    precision_tier: coarse
+    fields:
+      temperature:
+        key: attributes.powerg_temperature
+        unit: F
+
+rollups:
+  - name: Indoor Climate
+    summary_topic: home/telemetry/indoor/summary
+    areas: [upstairs, downstairs]
+    precision_tier: primary
+
+  - name: Basement Climate
+    summary_topic: home/telemetry/basement/summary
+    areas: [basement]
+    precision_tier: primary
+
+  - name: Outdoor Weather
+    summary_topic: home/telemetry/outdoor/summary
+    areas: [outside]
+    precision_tier: primary
