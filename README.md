@@ -17,7 +17,7 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
    - Connects to the local Mosquitto MQTT broker (`127.0.0.1:1883`) over MQTT v5 (`protocol_version: 5` by default) and subscribes to topics covering `rtl_433` SDR devices (natural gas meter, outdoor temp/humidity, outdoor anemometer), Midea dehumidifier/humidifiers, Qolsys IQ 4 PowerG sensors, and Open-Meteo weather telemetry.
    - Normalizes incoming values (unit conversion such as °F → °C, scaling, nested JSON extraction) and writes raw metric events into SQLite (`WAL` mode).
    - Maintains real-time **hourly** (UTC) and **daily** (configured timezone) rollups per `(device_id, metric)` for sensors, plus **hourly** (UTC), **daily** (configured timezone), and **monthly** (configured timezone) rollups for utility meters.
-   - Publishes throttled per-device summaries and deduplicated area climate summaries back to MQTT (`home/telemetry/...`, retained by default with optional per-entry `retain` and MQTT v5 `expiry_seconds`) for downstream consumers (SmartThings Edge / ESP32 dashboards).
+   - Publishes throttled per-device summaries and deduplicated area climate summaries back to MQTT (`home/telemetry/...`, retained by default with optional per-entry `retain` and MQTT v5 `expiry_seconds`) for downstream consumers such as [MQTTCompositeDevices](https://github.com/tmorehouse/MQTTCompositeDevices) (e.g., weather station composite device, natural gas meter) and ESP32 dashboards.
    - Automatically purges raw readings older than `retention_days` under `database:` (default `90` days).
 
 2. **Google Sheets Rollup Exporter (`telemetry-sheets-export.service` / `.timer`)**
