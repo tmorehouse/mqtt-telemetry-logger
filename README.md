@@ -81,31 +81,6 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
 
 ---
 
-## Google Cloud & Sheets API Setup (Service Account Key)
-
-_**Optional:** Only required if exporting to Google Sheets._
-
-`export_sheets.py` authenticates using a **Google Cloud Service Account JSON key**. To set this up, create a service account key and share your target Google Sheet with the service account's email address:
-
-1. **Create a Google Cloud Project**
-   - Go to the [Google Cloud Console](https://console.cloud.google.com/), open the project selector at the top, and click **New Project** (e.g., `telemetry-sheets-export`).
-2. **Enable the Google Sheets API**
-   - In the left menu, navigate to **APIs & Services** → **Library**.
-   - Search for **Google Sheets API**, open it, and click **Enable**. *(Note: `export_sheets.py` opens the spreadsheet directly by its spreadsheet ID, so the Google Drive API does not need to be enabled.)*
-3. **Create a Service Account**
-   - Navigate to **APIs & Services** → **Credentials** → **+ Create Credentials** → **Service account**.
-   - Enter a name (e.g., `telemetry-sheets-bot`), click **Create and Continue**, skip optional role/access prompts, and click **Done**.
-4. **Generate and Download the JSON Key**
-   - Under **Service Accounts**, click the newly created service account's email address (`<name>@<project-id>.iam.gserviceaccount.com`).
-   - Open the **Keys** tab → **Add Key** → **Create new key**, select **JSON**, and click **Create** to download the `.json` key file.
-   - Copy the file to `/path/to/mqtt-telemetry-logger/google-credentials.json` (or your configured `credentials_path` under `sheets:`) and restrict permissions (`chmod 600 /path/to/mqtt-telemetry-logger/google-credentials.json`).
-5. **Create & Share the Google Spreadsheet**
-   - Create a new Google Sheet and add the four required worksheet tabs (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`) with their Row 1 column headers (see below).
-   - Click **Share** in the top-right corner of the Google Sheet, paste the service account's `client_email` (`<name>@<project-id>.iam.gserviceaccount.com`) from the JSON key file, grant **Editor** access, and click **Share** (uncheck *Notify people*).
-   - Copy the Spreadsheet ID from the browser URL (`https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit`) into `spreadsheet_id` under `sheets:` in `config.yaml`.
-
----
-
 ## Configuration Reference (`config.yaml`)
 
 Both `telemetry-logger.py` (override path via `TELEMETRY_CONFIG` env var) and `export_sheets.py` read `/path/to/mqtt-telemetry-logger/config.yaml`.
@@ -242,6 +217,27 @@ On startup:
 ---
 
 ## Part 2: Google Sheets Exporter (`export_sheets.py`)
+
+### Google Cloud & Sheets API Setup (Service Account Key)
+
+`export_sheets.py` authenticates using a **Google Cloud Service Account JSON key**. To set this up, create a service account key and share your target Google Sheet with the service account's email address:
+
+1. **Create a Google Cloud Project**
+   - Go to the [Google Cloud Console](https://console.cloud.google.com/), open the project selector at the top, and click **New Project** (e.g., `telemetry-sheets-export`).
+2. **Enable the Google Sheets API**
+   - In the left menu, navigate to **APIs & Services** → **Library**.
+   - Search for **Google Sheets API**, open it, and click **Enable**. *(Note: `export_sheets.py` opens the spreadsheet directly by its spreadsheet ID, so the Google Drive API does not need to be enabled.)*
+3. **Create a Service Account**
+   - Navigate to **APIs & Services** → **Credentials** → **+ Create Credentials** → **Service account**.
+   - Enter a name (e.g., `telemetry-sheets-bot`), click **Create and Continue**, skip optional role/access prompts, and click **Done**.
+4. **Generate and Download the JSON Key**
+   - Under **Service Accounts**, click the newly created service account's email address (`<name>@<project-id>.iam.gserviceaccount.com`).
+   - Open the **Keys** tab → **Add Key** → **Create new key**, select **JSON**, and click **Create** to download the `.json` key file.
+   - Copy the file to `/path/to/mqtt-telemetry-logger/google-credentials.json` (or your configured `credentials_path` under `sheets:` in `config.yaml`) and restrict permissions (`chmod 600 /path/to/mqtt-telemetry-logger/google-credentials.json`).
+5. **Create & Share the Google Spreadsheet**
+   - Create a new Google Sheet and add the four required worksheet tabs (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`) with their Row 1 column headers (see below).
+   - Click **Share** in the top-right corner of the Google Sheet, paste the service account's `client_email` (`<name>@<project-id>.iam.gserviceaccount.com`) from the JSON key file, grant **Editor** access, and click **Share** (uncheck *Notify people*).
+   - Copy the Spreadsheet ID from the browser URL (`https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit`) into `spreadsheet_id` under `sheets:` in `config.yaml`.
 
 ### How Google Sheets Sync Works
 1. **Read-only access:** Opens `telemetry.db` in read-only mode so exports never interfere with live logging.
