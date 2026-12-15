@@ -8,9 +8,9 @@ A timezone-agnostic MQTT-to-SQLite telemetry ingestion, rollup aggregation, and 
 
 The pipeline is completely **timezone-agnostic** and contains no hardcoded timezone offsets:
 
-- **Configured Local Timezone (`timezone` in `config.yaml`):** Both `telemetry-logger.py` (via `lib/db.py`) and `export_sheets.py` resolve the target IANA timezone dynamically from `config.yaml` (`timezone: America/Toronto`) using Python's standard `zoneinfo.ZoneInfo`, falling back automatically to the host OS local timezone (`datetime.now().astimezone().tzinfo`) or UTC if omitted.
+- **Configured Local Timezone (`timezone` in `config.yaml`):** Both `telemetry-logger.py` and `export_sheets.py` resolve the target IANA timezone dynamically from `config.yaml` (`timezone: America/Toronto`), falling back automatically to the host OS local timezone or UTC if omitted.
 - **Canonical UTC Storage:** All raw timestamps (`ts` in `sensor_readings` and `meter_readings`), `devices` audit timestamps, and hourly rollup buckets (`hour_ts` = `YYYY-MM-DDTHH:00:00Z`) are stored strictly in **UTC ISO-8601**, eliminating DST spring-forward/fall-back collisions or gaps in hourly data.
-- **Configured-Timezone Daily & Monthly Boundaries:** Daily (`day_date` = `YYYY-MM-DD`) and monthly (`month_str` = `YYYY-MM`) rollup boundaries—as well as `export_sheets.py`'s `today_local` cutoff—are computed by converting UTC timestamps into the configured `ZoneInfo` timezone so midnight rollovers and billing months align cleanly with local wall-clock time (including automatic DST transitions).
+- **Configured-Timezone Daily & Monthly Boundaries:** Daily (`day_date` = `YYYY-MM-DD`) and monthly (`month_str` = `YYYY-MM`) rollup boundaries—as well as `export_sheets.py`'s daily cutoff—are computed by converting UTC timestamps into the configured timezone so midnight rollovers and billing months align cleanly with local wall-clock time (including automatic DST transitions).
 - **Systemd Timer Alignment:** `telemetry-sheets-export.timer` schedules daily exports using `OnCalendar=*-*-* 00:15:00 America/Toronto` (update the IANA zone in the timer unit if moving the deployment to another region).
 
 ### Components
@@ -96,7 +96,7 @@ _**Optional:** Only required if exporting to Google Sheets._
    - Go to the [Google Cloud Console](https://console.cloud.google.com/), open the project selector at the top, and click **New Project** (e.g., `telemetry-sheets-export`).
 2. **Enable the Google Sheets API**
    - In the left menu, navigate to **APIs & Services** → **Library**.
-   - Search for **Google Sheets API**, open it, and click **Enable**. *(Note: `export_sheets.py` opens the spreadsheet directly via `open_by_key()`, so the Google Drive API does not need to be enabled.)*
+   - Search for **Google Sheets API**, open it, and click **Enable**. *(Note: `export_sheets.py` opens the spreadsheet directly by its spreadsheet ID, so the Google Drive API does not need to be enabled.)*
 3. **Create a Service Account**
    - Navigate to **APIs & Services** → **Credentials** → **+ Create Credentials** → **Service account**.
    - Enter a name (e.g., `telemetry-sheets-bot`), click **Create and Continue**, skip optional role/access prompts, and click **Done**.
@@ -189,7 +189,7 @@ Each item under `meters:` defines a cumulative counter source:
 | `summary_topic` | No | Optional unique MQTT topic where throttled current reading + hourly/daily/monthly consumption summaries are published. Must be unique across all `sensors`, `meters`, and `rollups`, and must not contain `+`/`#` or collide with any ingest topic. |
 | `retain` | No | Per-entry boolean controlling the MQTT `RETAIN` flag on `summary_topic` (defaults to `true`; requires `summary_topic`). |
 | `expiry_seconds` | No | Optional positive integer setting the MQTT v5 `MessageExpiryInterval` (in seconds) on `summary_topic` so the broker automatically clears stale retained messages if publishing stops (requires `summary_topic` and `protocol_version: 5`). |
-| `match:` (`key`, `value`) | No | Optional JSON key filter (supports dot notation like `attributes.id`) so a wildcard topic only matches payloads where `str(value).strip() == str(match.value).strip()`. |
+| `match:` (`key`, `value`) | No | Optional JSON key filter (supports dot notation like `attributes.id`) so a wildcard topic only matches payloads whose trimmed field value equals `match.value`. |
 | `fields:` -> `consumption:` (`key`, `scale`, `unit`) | Yes | Maps the cumulative meter counter: `key` (dot-separated JSON path, e.g., `Consumption`), optional `scale` multiplier (e.g., `0.01` to convert raw ticks to `m3`), and canonical `unit` string (e.g., `m3`). |
 
 ### `sensors:` Section (List)
@@ -228,12 +228,12 @@ Each item under `rollups:` aggregates live and period statistics across one or m
 
 ### Startup & Validation Flow
 On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` defaults to `./schema.sql`):
-1. `load_and_validate_config()` parses `config.yaml` and aborts immediately if:
+1. **Configuration validation:** The logger parses `config.yaml` and aborts immediately if:
    - `protocol_version` under `mqtt:` is not `3` or `5`.
    - Any entry defines `retain` or `expiry_seconds` without a `summary_topic`, uses invalid types/values, or sets `expiry_seconds` with `protocol_version: 3`.
-   - Any `summary_topic` contains MQTT wildcards (`+` or `#`), is duplicated across `sensors`, `meters`, or `rollups`, or matches/overlaps any subscribed sensor or meter ingest topic (`topic_matches_sub`).
-2. `TelemetryDB` opens SQLite in `WAL` mode (`foreign_keys = ON`, `busy_timeout = 5000`) and executes `schema.sql` if the `devices` table does not exist.
-3. `sync_devices()` upserts every configured sensor and meter into `devices` (keyed by `(category, topic, match_key, match_value)`) and attaches its `device_id`.
+   - Any `summary_topic` contains MQTT wildcards (`+` or `#`), is duplicated across `sensors`, `meters`, or `rollups`, or overlaps any subscribed sensor or meter ingest topic.
+2. **Database initialization:** SQLite is opened in `WAL` mode (`foreign_keys = ON`, `busy_timeout = 5000`), automatically creating the database file and executing `schema.sql` if the `devices` table does not yet exist.
+3. **Device registration:** Every configured sensor and meter is upserted into the `devices` table (keyed by `(category, topic, match_key, match_value)`) and assigned its `device_id`.
 
 ### Database Schema (`schema.sql`)
 - `devices`: Master device registry (`category`, `topic`, `match_key`, `match_value`, `name`, `area`, `sub_area`, `precision_tier`, `meter_type`, `unit`).
@@ -249,19 +249,19 @@ On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` d
 ## Part 2: Google Sheets Exporter (`export_sheets.py`)
 
 ### How Sync & Watermarking Work
-1. Loads `config.yaml` and resolves `timezone` via `ZoneInfo` (with OS local / UTC fallback).
-2. Connects to the Google Sheets API (`[https://www.googleapis.com/auth/spreadsheets](https://www.googleapis.com/auth/spreadsheets)`) using `credentials_path` and opens `spreadsheet_id` from the `sheets:` section.
-3. Opens `telemetry.db` via SQLite read-only URI with a 5-second `busy_timeout`.
-4. Exports only **completed** time buckets so partial hours/days are never written prematurely:
-   - Daily tabs export rows where `day_date < today_local` (evaluated in the configured `timezone`).
-   - Hourly tabs export rows where `hour_ts < current_hour_utc` (evaluated in UTC).
-5. Looks up each worksheet by exact tab title (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly` — tab position/order does not matter), reads Column A to find the latest exported timestamp (`watermark`), queries SQLite for rows strictly greater than `watermark` and less than the upper bound, and appends them with `USER_ENTERED`.
-6. For hourly tabs, deletes contiguous rows from row 2 downward where `hour_ts < (now_utc - hourly_retention_days)` before computing the effective watermark.
+1. Loads `config.yaml` and resolves the configured `timezone` (falling back to the host OS local timezone or UTC).
+2. Authenticates with the Google Sheets API using `credentials_path` and opens the target spreadsheet (`spreadsheet_id`) from the `sheets:` section.
+3. Opens `telemetry.db` in read-only mode so exports never block the live logger.
+4. Exports only **completed** time buckets so partial hours or days are never written prematurely:
+   - Daily tabs export rows strictly before today's local date (evaluated in the configured `timezone`).
+   - Hourly tabs export rows strictly before the current UTC hour.
+5. Looks up each worksheet by exact tab title (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly` — tab order does not matter), reads Column A to find the latest exported timestamp (watermark), queries SQLite for newer completed rows, and appends them to the sheet.
+6. For hourly tabs, prunes expired rows older than `hourly_retention_days` from the top of the sheet (below the header row) before computing the watermark.
 
 ### Expected Worksheet Tabs & Column Layouts
 Create these four exact tab names in the target Google Spreadsheet with header rows in Row 1:
 
-#### 1. `Sensor_Daily`
+#### 1. Tab `Sensor_Daily`
 - **Column A: (`Date`)** `YYYY-MM-DD` in configured `timezone`
 - **Column B: (`Sensor Name`):**
 - **Column C: (`Area`)**
@@ -278,7 +278,7 @@ Create these four exact tab names in the target Google Spreadsheet with header r
 - **Column N: (`Max`)**
 - **Column O: (`Sum`)**
 
-#### 2. `Sensor_Hourly`
+#### 2. Tab `Sensor_Hourly`
 - **Column A: (`Hour (UTC)`)** `YYYY-MM-DDTHH:00:00Z` UTC
 - **Column B: (`Sensor Name`):**
 - **Column C: (`Area`)**
@@ -296,7 +296,7 @@ Create these four exact tab names in the target Google Spreadsheet with header r
 - **Column O: (`Sum`)**
 - **Column P: (`Local Time`)** `YYYY-MM-DD hh:mm` in configured `timezone`
 
-#### 3. `Meter_Daily`
+#### 3. Tab `Meter_Daily`
 - **Column A: (`Date`)** `YYYY-MM-DD` in configured `timezone`
 - **Column B: (`Name`)**
 - **Column C: (`Meter Type`)**
@@ -308,7 +308,7 @@ Create these four exact tab names in the target Google Spreadsheet with header r
 - **Column I: (`End Reading`)**
 - **Column J: (`Consumption`)**
 
-#### 4. `Meter_Hourly`
+#### 4. Tab `Meter_Hourly`
 - **Column A: (`Hour (UTC)`)** `YYYY-MM-DDTHH:00:00Z` UTC
 - **Column B: (`Name`)**
 - **Column C: (`Meter Type`)**
