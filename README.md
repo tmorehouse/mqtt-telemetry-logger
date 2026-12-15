@@ -168,7 +168,7 @@ Both `telemetry-logger.py` (override path via `TELEMETRY_CONFIG` env var) and `e
 
 ### `publishing:` Section (Optional)
 
-`lib/mqtt_worker.py` supports an optional `publishing:` block in `config.yaml` with the following built-in defaults:
+The telemetry logger supports an optional `publishing:` block in `config.yaml` with the following built-in defaults:
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
