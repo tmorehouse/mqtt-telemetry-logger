@@ -38,7 +38,7 @@ def main() -> None:
     logging.getLogger().setLevel(getattr(logging, log_level_name, logging.INFO))
 
     db_cfg = cfg.get("database") or {}
-    db_path = Path(db_cfg.get("path") or (BASE_DIR / "telemetry.db"))
+    db_path = Path(db_cfg.get("path") or (BASE_DIR / "db" / "telemetry.db"))
     retention_days = int(db_cfg.get("retention_days") or 90)
     hourly_retention_days = db_cfg.get("hourly_retention_days")
     daily_retention_days = db_cfg.get("daily_retention_days")

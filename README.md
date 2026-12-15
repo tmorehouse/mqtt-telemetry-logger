@@ -135,7 +135,7 @@ Both `telemetry-logger.py` (override path via `TELEMETRY_CONFIG` env var) and `e
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `path` | string | `./db/telemetry.db` | Path to SQLite database file (`telemetry-logger.py` defaults to `./telemetry.db` if omitted; `export_sheets.py` defaults to `./db/telemetry.db`). |
+| `path` | string | `./db/telemetry.db` | Path to SQLite database file (both `telemetry-logger.py` and `export_sheets.py` default to `./db/telemetry.db` if omitted; the `db/` directory is created automatically). |
 | `retention_days` | int | `90` | Days to retain raw rows in `sensor_readings` and `meter_readings` before daily purge. |
 | `hourly_retention_days` | int | `0` (`3650` in example) | Optional days to retain rows in `sensor_hourly_rollups` and `meter_hourly_rollups` (`0` or `null` = keep indefinitely). |
 | `daily_retention_days` | int | `0` | Optional days to retain rows in `sensor_daily_rollups` and `meter_daily_rollups` (`0` or `null` = keep indefinitely; e.g., `3650` for 10 years). |
