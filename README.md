@@ -1,16 +1,14 @@
 # Telemetry Logger & Google Sheets Export Pipeline
 
-A timezone-agnostic MQTT-to-SQLite telemetry ingestion, rollup aggregation, and Google Sheets export pipeline designed for Linux / Raspberry Pi hosts.
+An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishing, and Google Sheets export pipeline designed for Linux / Raspberry Pi hosts.
 
 ---
 
 ## Overview & Timezone Design
 
-The pipeline is completely **timezone-agnostic** and contains no hardcoded timezone offsets:
-
 - **Configured Local Timezone (`timezone` in `config.yaml`):** Both `telemetry-logger.py` and `export_sheets.py` resolve the target IANA timezone dynamically from `config.yaml` (`timezone: America/Toronto`), falling back automatically to the host OS local timezone or UTC if omitted.
 - **Canonical UTC Storage:** All raw timestamps (`ts` in `sensor_readings` and `meter_readings`), `devices` audit timestamps, and hourly rollup buckets (`hour_ts` = `YYYY-MM-DDTHH:00:00Z`) are stored strictly in **UTC ISO-8601**, eliminating DST spring-forward/fall-back collisions or gaps in hourly data.
-- **Configured-Timezone Daily & Monthly Boundaries:** Daily (`day_date` = `YYYY-MM-DD`) and monthly (`month_str` = `YYYY-MM`) rollup boundaries—as well as `export_sheets.py`'s daily cutoff—are computed by converting UTC timestamps into the configured timezone so midnight rollovers and billing months align cleanly with local wall-clock time (including automatic DST transitions).
+- **Configured-Timezone Daily & Monthly Boundaries:** Daily (`day_date` = `YYYY-MM-DD`) and monthly (`month_str` = `YYYY-MM`) rollup boundaries, along with `export_sheets.py`'s daily cutoff, are computed by converting UTC timestamps into the configured timezone so midnight rollovers and billing months align with local wall-clock time (including automatic DST transitions).
 - **Systemd Timer Alignment:** `telemetry-sheets-export.timer` schedules daily exports using `OnCalendar=*-*-* 00:15:00 America/Toronto` (update the IANA zone in the timer unit if moving the deployment to another region).
 
 ### Components
@@ -26,7 +24,7 @@ The pipeline is completely **timezone-agnostic** and contains no hardcoded timez
    - Optional
    - Runs daily at `00:15:00` in the configured timezone (with up to `60s` randomized delay and `Persistent=true` catch-up on reboot).
    - Opens `/path/to/mqtt-telemetry-logger/db/telemetry.db` in **read-only** mode to avoid lock contention with the live logger.
-   - Exports completed hourly and daily rollups to four worksheets (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly` — looked up by exact tab name regardless of tab order) using Column A sheet-side watermarks so re-runs never create duplicate rows.
+   - Exports completed hourly and daily rollups to four worksheets (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`, looked up by exact tab name regardless of tab order) using Column A sheet-side watermarks so re-runs never create duplicate rows.
    - Automatically prunes hourly rows older than `hourly_retention_days` under `sheets:` (default `180` days) from the Google Sheet.
 
 ---
@@ -35,21 +33,21 @@ The pipeline is completely **timezone-agnostic** and contains no hardcoded timez
 
 ```text
 /path/to/mqtt-telemetry-logger/
-├── config.yaml                      # Timezone, MQTT, DB, Sheets, publishing, sensor/meter mappings, rollups
-├── schema.sql                       # SQLite DDL (unified metric tables, indexes, and convenience views)
-├── telemetry-logger.py              # Main daemon entrypoint for MQTT ingestion & rollups
-├── export_sheets.py                 # Oneshot script to sync completed rollups to Google Sheets
-├── requirements.txt                 # Python dependencies (PyYAML, paho-mqtt, gspread, google-auth)
-├── google-credentials.json          # Google Cloud service account key (gitignored/redacted)
-├── README.md                        # Project documentation
+├── config.yaml              # Main configuration file (MQTT, database, Sheets, sensors, meters, rollups)
+├── schema.sql               # SQLite database schema
+├── telemetry-logger.py      # Main background service for MQTT ingestion, rollups, and summary publishing
+├── export_sheets.py         # Script to export completed rollups to Google Sheets
+├── requirements.txt         # Python package dependencies
+├── google-credentials.json  # Google Cloud service account key (optional, gitignored)
+├── README.md                # Project documentation
 ├── db/
-│   └── telemetry.db                 # SQLite database (auto-initialized from schema.sql if missing)
+│   └── telemetry.db         # SQLite database (created automatically on first run)
 ├── lib/
 │   ├── __init__.py
-│   ├── config.py                    # YAML loader, topic/duplicate/option validator, unit/scale normalizer
-│   ├── db.py                        # SQLite WAL connection, ZoneInfo bucketing, metric rollups, retention
-│   └── mqtt_worker.py               # Paho MQTT v2 client (v5/v3.1.1), throttling, deduplicated publishing
-└── venv/                            # Python virtual environment (/path/to/mqtt-telemetry-logger/venv)
+│   ├── config.py            # Configuration loader and validator
+│   ├── db.py                # Database storage, rollup aggregation, and retention cleanup
+│   └── mqtt_worker.py       # MQTT client connection and throttled summary publishing
+└── venv/                    # Python virtual environment
 ```
 
 ### Installation & Systemd Setup
@@ -163,7 +161,7 @@ Both `telemetry-logger.py` (override path via `TELEMETRY_CONFIG` env var) and `e
 
 > **Google Sheets Cell Limits (10 Million Cells per Workbook):**
 > - Google Sheets enforces a hard **10,000,000-cell limit** across all tabs in a spreadsheet (including `QUERY()` output cells on chart tabs).
-> - **`Sensor_Hourly` (16 cols):** 10 metrics generate 240 rows/day (~3,840 cells/day), totaling **~690,000 cells** at the default `180`-day retention—keep `sheets.hourly_retention_days` around `90`–`365` days depending on metric count, and rely on SQLite for multi-year hourly history.
+> - **`Sensor_Hourly` (16 cols):** 10 metrics generate 240 rows/day (~3,840 cells/day), totaling **~690,000 cells** at the default `180`-day retention. Keep `sheets.hourly_retention_days` around `90`–`365` days depending on metric count, and rely on SQLite for multi-year hourly history.
 > - **`Sensor_Daily` (15 cols) & `Meter_Daily` (10 cols):** 10 metrics add only ~55,000 cells/year (~0.55M cells over 10 years), making daily tabs safe to retain indefinitely.
 
 ### `publishing:` Section (Optional)
@@ -255,7 +253,7 @@ On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` d
 4. Exports only **completed** time buckets so partial hours or days are never written prematurely:
    - Daily tabs export rows strictly before today's local date (evaluated in the configured `timezone`).
    - Hourly tabs export rows strictly before the current UTC hour.
-5. Looks up each worksheet by exact tab title (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly` — tab order does not matter), reads Column A to find the latest exported timestamp (watermark), queries SQLite for newer completed rows, and appends them to the sheet.
+5. Looks up each worksheet by exact tab title (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`; tab order does not matter), reads Column A to find the latest exported timestamp (watermark), queries SQLite for newer completed rows, and appends them to the sheet.
 6. For hourly tabs, prunes expired rows older than `hourly_retention_days` from the top of the sheet (below the header row) before computing the watermark.
 
 ### Expected Worksheet Tabs & Column Layouts
