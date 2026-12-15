@@ -38,7 +38,7 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
 ├── telemetry-logger.py      # Main background service for MQTT ingestion, rollups, and summary publishing
 ├── export_sheets.py         # Script to export completed rollups to Google Sheets
 ├── requirements.txt         # Python package dependencies
-├── google-credentials.json  # Google Cloud service account key (optional, gitignored)
+├── google-credentials.json  # Google Cloud service account key (optional)
 ├── README.md                # Project documentation
 ├── db/
 │   └── telemetry.db         # SQLite database (created automatically on first run)
@@ -72,9 +72,6 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
 3. **Customize and install the systemd units:**
    Update `User=`, `Group=`, and `/path/to/mqtt-telemetry-logger` in `telemetry-logger.service` and `telemetry-sheets-export.service` (plus the `OnCalendar=` timezone in `telemetry-sheets-export.timer` if not in `America/Toronto`), then copy them into place:
    ```bash
-   # Example: replace placeholders for user 'pi' at '/path/to/mqtt-telemetry-logger'
-   sed -i 's|YOUR_USER|pi|g; s|/path/to/mqtt-telemetry-logger|/path/to/mqtt-telemetry-logger|g' telemetry-logger.service telemetry-sheets-export.service
-
    sudo cp telemetry-logger.service telemetry-sheets-export.service telemetry-sheets-export.timer /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now telemetry-logger.service
@@ -88,7 +85,7 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
 
 _**Optional:** Only required if exporting to Google Sheets._
 
-`export_sheets.py` authenticates headlessly using a **Google Cloud Service Account JSON key** (not a simple browser API key, which only works for read-only public sheets). Each user deploying this script must generate their own service account key and share their target Google Sheet with that service account's email address:
+`export_sheets.py` authenticates using a **Google Cloud Service Account JSON key**. To set this up, create a service account key and share your target Google Sheet with the service account's email address:
 
 1. **Create a Google Cloud Project**
    - Go to the [Google Cloud Console](https://console.cloud.google.com/), open the project selector at the top, and click **New Project** (e.g., `telemetry-sheets-export`).
@@ -101,7 +98,7 @@ _**Optional:** Only required if exporting to Google Sheets._
 4. **Generate and Download the JSON Key**
    - Under **Service Accounts**, click the newly created service account's email address (`<name>@<project-id>.iam.gserviceaccount.com`).
    - Open the **Keys** tab → **Add Key** → **Create new key**, select **JSON**, and click **Create** to download the `.json` key file.
-   - Copy the file to `/path/to/mqtt-telemetry-logger/google-credentials.json` (or your configured `credentials_path` under `sheets:`) and restrict permissions (`chmod 600 /path/to/mqtt-telemetry-logger/google-credentials.json`). **Never commit this JSON file to version control.**
+   - Copy the file to `/path/to/mqtt-telemetry-logger/google-credentials.json` (or your configured `credentials_path` under `sheets:`) and restrict permissions (`chmod 600 /path/to/mqtt-telemetry-logger/google-credentials.json`).
 5. **Create & Share the Google Spreadsheet**
    - Create a new Google Sheet and add the four required worksheet tabs (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`) with their Row 1 column headers (see below).
    - Click **Share** in the top-right corner of the Google Sheet, paste the service account's `client_email` (`<name>@<project-id>.iam.gserviceaccount.com`) from the JSON key file, grant **Editor** access, and click **Share** (uncheck *Notify people*).
@@ -225,13 +222,13 @@ Each item under `rollups:` aggregates live and period statistics across one or m
 ## Part 1: Telemetry Logger (`telemetry-logger.py`)
 
 ### Startup & Validation Flow
-On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` defaults to `./schema.sql`):
-1. **Configuration validation:** The logger parses `config.yaml` and aborts immediately if:
+On startup:
+1. **Configuration validation:** Parses `config.yaml` and exits immediately on invalid settings, such as:
    - `protocol_version` under `mqtt:` is not `3` or `5`.
-   - Any entry defines `retain` or `expiry_seconds` without a `summary_topic`, uses invalid types/values, or sets `expiry_seconds` with `protocol_version: 3`.
-   - Any `summary_topic` contains MQTT wildcards (`+` or `#`), is duplicated across `sensors`, `meters`, or `rollups`, or overlaps any subscribed sensor or meter ingest topic.
-2. **Database initialization:** SQLite is opened in `WAL` mode (`foreign_keys = ON`, `busy_timeout = 5000`), automatically creating the database file and executing `schema.sql` if the `devices` table does not yet exist.
-3. **Device registration:** Every configured sensor and meter is upserted into the `devices` table (keyed by `(category, topic, match_key, match_value)`) and assigned its `device_id`.
+   - `retain` or `expiry_seconds` is set without a `summary_topic`, or `expiry_seconds` is used with `protocol_version: 3`.
+   - A `summary_topic` contains MQTT wildcards (`+` or `#`), is duplicated across `sensors`, `meters`, or `rollups`, or overlaps an ingest topic.
+2. **Database initialization:** Creates the SQLite database file and applies `schema.sql` automatically on first run.
+3. **Device registration:** Registers all configured sensors and meters in the `devices` table.
 
 ### Database Schema (`schema.sql`)
 - `devices`: Master device registry (`category`, `topic`, `match_key`, `match_value`, `name`, `area`, `sub_area`, `precision_tier`, `meter_type`, `unit`).
@@ -246,78 +243,82 @@ On startup (`TELEMETRY_CONFIG` defaults to `./config.yaml`, `TELEMETRY_SCHEMA` d
 
 ## Part 2: Google Sheets Exporter (`export_sheets.py`)
 
-### How Sync & Watermarking Work
-1. Loads `config.yaml` and resolves the configured `timezone` (falling back to the host OS local timezone or UTC).
-2. Authenticates with the Google Sheets API using `credentials_path` and opens the target spreadsheet (`spreadsheet_id`) from the `sheets:` section.
-3. Opens `telemetry.db` in read-only mode so exports never block the live logger.
-4. Exports only **completed** time buckets so partial hours or days are never written prematurely:
-   - Daily tabs export rows strictly before today's local date (evaluated in the configured `timezone`).
-   - Hourly tabs export rows strictly before the current UTC hour.
-5. Looks up each worksheet by exact tab title (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`; tab order does not matter), reads Column A to find the latest exported timestamp (watermark), queries SQLite for newer completed rows, and appends them to the sheet.
-6. For hourly tabs, prunes expired rows older than `hourly_retention_days` from the top of the sheet (below the header row) before computing the watermark.
+### How Google Sheets Sync Works
+1. **Read-only access:** Opens `telemetry.db` in read-only mode so exports never interfere with live logging.
+2. **Completed periods only:** Exports only finished hours and days (rows prior to the current UTC hour for hourly tabs, and prior to today's local date for daily tabs).
+3. **Incremental updates:** Matches each tab by name (`Sensor_Daily`, `Meter_Daily`, `Sensor_Hourly`, `Meter_Hourly`), checks the newest timestamp in Column A, and appends only newer completed rows.
+4. **Hourly pruning:** Removes hourly rows older than `hourly_retention_days` from the sheet before checking the latest timestamp.
 
 ### Expected Worksheet Tabs & Column Layouts
 Create these four exact tab names in the target Google Spreadsheet with header rows in Row 1:
 
 #### 1. Tab `Sensor_Daily`
-- **Column A:** `Date` `YYYY-MM-DD` in configured `timezone`
-- **Column B:** `Sensor Name`
-- **Column C:** `Area`
-- **Column D:** `Sub Area`
-- **Column E:** `Precision Tier`
-- **Column F:** `MQTT Topic`
-- **Column G:** `Match Key`
-- **Column H:** `Match Value`
-- **Column I:** `Metric`
-- **Column J:** `Unit`
-- **Column K:** `Samples`
-- **Column L:** `Average`
-- **Column M:** `Min`
-- **Column N:** `Max`
-- **Column O:** `Sum`
+| Column | Heading | Note |
+| :--- | :--- | :--- |
+| **A** | Date | `YYYY-MM-DD` in configured `timezone` |
+| **B** | Sensor Name | |
+| **C** | Area | |
+| **D** | Sub Area | |
+| **E** | Precision Tier | |
+| **F** | MQTT Topic | |
+| **G** | Match Key | |
+| **H** | Match Value | |
+| **I** | Metric | |
+| **J** | Unit | |
+| **K** | Samples | |
+| **L** | Average | |
+| **M** | Min | |
+| **N** | Max | |
+| **O** | Sum | |
 
 #### 2. Tab `Sensor_Hourly`
-- **Column A:** `Hour (UTC)` `YYYY-MM-DDTHH:00:00Z` UTC
-- **Column B:** `Sensor Name`
-- **Column C:** `Area`
-- **Column D:** `Sub Area`
-- **Column E:** `Precision Tier`
-- **Column F:** `MQTT Topic`
-- **Column G:** `Match Key`
-- **Column H:** `Match Value`
-- **Column I:** `Metric`
-- **Column J:** `Unit`
-- **Column K:** `Samples`
-- **Column L:** `Average`
-- **Column M:** `Min`
-- **Column N:** `Max`
-- **Column O:** `Sum`
-- **Column P:** `Local Time` `YYYY-MM-DD hh:mm` in configured `timezone`
+| Column | Heading | Note |
+| :--- | :--- | :--- |
+| **A** | Hour (UTC) | `YYYY-MM-DDTHH:00:00Z` UTC |
+| **B** | Sensor Name | |
+| **C** | Area | |
+| **D** | Sub Area | |
+| **E** | Precision Tier | |
+| **F** | MQTT Topic | |
+| **G** | Match Key | |
+| **H** | Match Value | |
+| **I** | Metric | |
+| **J** | Unit | |
+| **K** | Samples | |
+| **L** | Average | |
+| **M** | Min | |
+| **N** | Max | |
+| **O** | Sum | |
+| **P** | Local Time| `YYYY-MM-DD hh:mm` in configured `timezone` |
 
 #### 3. Tab `Meter_Daily`
-- **Column A:** `Date` `YYYY-MM-DD` in configured `timezone`
-- **Column B:** `Name`
-- **Column C:** `Meter Type`
-- **Column D:** `MQTT Topic`
-- **Column E:** `Match Key`
-- **Column F:** `Match Value`
-- **Column G:** `Unit`
-- **Column H:** `Start Reading`
-- **Column I:** `End Reading`
-- **Column J:** `Consumption`
+| Column | Heading | Note |
+| :--- | :--- | :--- |
+| **A** | Date | `YYYY-MM-DD` in configured `timezone` |
+| **B** | Name | |
+| **C** | Meter Type | |
+| **D** | MQTT Topic | |
+| **E** | Match Key | |
+| **F** | Match Value | |
+| **G** | Unit | |
+| **H** | Start Reading | |
+| **I** | End Reading | |
+| **J** | Consumption | |
 
 #### 4. Tab `Meter_Hourly`
-- **Column A:** `Hour (UTC)` `YYYY-MM-DDTHH:00:00Z` UTC
-- **Column B:** `Name`
-- **Column C:** `Meter Type`
-- **Column D:** `MQTT Topic`
-- **Column E:** `Match Key`
-- **Column F:** `Match Value`
-- **Column G:** `Unit`
-- **Column H:** `Start Reading`
-- **Column I:** `End Reading`
-- **Column J:** `Consumption`
-- **Column K:** `Local Time` `YYYY-MM-DD hh:mm` in configured `timezone`
+| Column | Heading | Note |
+| :--- | :--- | :--- |
+| **A** | Hour (UTC) | `YYYY-MM-DDTHH:00:00Z` UTC |
+| **B** | Name | |
+| **C** | Meter Type | |
+| **D** | MQTT Topic | |
+| **E** | Match Key | |
+| **F** | Match Value | |
+| **G** | Unit | |
+| **H** | Start Reading | |
+| **I** | End Reading | |
+| **J** | Consumption | |
+| **K** | Local Time | `YYYY-MM-DD hh:mm` in configured `timezone` |
 
 ---
 
