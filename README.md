@@ -367,7 +367,7 @@ SELECT
   r.max_val,
   r.unit
 FROM sensor_hourly_rollups r
-JOIN devices d ON d.id = r.device_id
+JOIN devices d ON d.device_id = r.device_id
 WHERE r.metric = 'temperature'
   AND r.hour_ts >= strftime('%Y-%m-%dT%H:00:00Z', 'now', '-30 days')
 ORDER BY r.hour_ts ASC;
@@ -378,7 +378,7 @@ SELECT
   MAX(CASE WHEN r.metric = 'temperature' THEN r.avg_val END) AS temperature_c,
   MAX(CASE WHEN r.metric = 'humidity'    THEN r.avg_val END) AS humidity_pct
 FROM sensor_hourly_rollups r
-JOIN devices d ON d.id = r.device_id
+JOIN devices d ON d.device_id = r.device_id
 WHERE d.name = 'Basement'
   AND r.metric IN ('temperature', 'humidity')
   AND r.hour_ts >= strftime('%Y-%m-%dT%H:00:00Z', 'now', '-30 days')
@@ -390,9 +390,9 @@ SELECT
   r.day_date,
   d.name AS meter_name,
   r.consumption,
-  r.unit
+  d.unit
 FROM meter_daily_rollups r
-JOIN devices d ON d.id = r.device_id
+JOIN devices d ON d.device_id = r.device_id
 ORDER BY r.day_date ASC;
 ```
 
