@@ -29,27 +29,6 @@ An MQTT-to-SQLite telemetry ingestion, rollup aggregation, MQTT summary publishi
 
 ---
 
-## Directory Structure
-
-```text
-/path/to/mqtt-telemetry-logger/
-├── config.yaml              # Main configuration file (MQTT, database, Sheets, sensors, meters, rollups)
-├── schema.sql               # SQLite database schema
-├── telemetry-logger.py      # Main background service for MQTT ingestion, rollups, and summary publishing
-├── export_sheets.py         # Script to export completed rollups to Google Sheets
-├── requirements.txt         # Python package dependencies
-├── google-credentials.json  # Google Cloud service account key (optional)
-├── README.md                # Project documentation
-├── db/
-│   └── telemetry.db         # SQLite database (created automatically on first run)
-├── lib/
-│   ├── __init__.py
-│   ├── config.py            # Configuration loader and validator
-│   ├── db.py                # Database storage, rollup aggregation, and retention cleanup
-│   └── mqtt_worker.py       # MQTT client connection and throttled summary publishing
-└── venv/                    # Python virtual environment
-```
-
 ### Installation & Systemd Setup
 
 1. **Create the virtual environment and install dependencies:**
@@ -157,6 +136,7 @@ Each item under `meters:` defines a cumulative counter source:
 | `name` | No | Human-readable device name stored in `devices.name` and exported to Sheets (defaults to `topic`). |
 | `meter_type` | No | Category label such as `gas`, `water`, or `electric` (`devices.meter_type`). |
 | `summary_topic` | No | Optional unique MQTT topic where throttled current reading + hourly/daily/monthly consumption summaries are published. Must be unique across all `sensors`, `meters`, and `rollups`, and must not contain `+`/`#` or collide with any ingest topic. |
+| `rolling_windows` | No | Boolean. If `True` enables the rolling 1 hour, 1 day and 7 day values. Defaults to `False` |
 | `retain` | No | Per-entry boolean controlling the MQTT `RETAIN` flag on `summary_topic` (defaults to `true`; requires `summary_topic`). |
 | `expiry_seconds` | No | Optional positive integer setting the MQTT v5 `MessageExpiryInterval` (in seconds) on `summary_topic` so the broker automatically clears stale retained messages if publishing stops (requires `summary_topic` and `protocol_version: 5`). |
 | `match:` (`key`, `value`) | No | Optional JSON key filter (supports dot notation like `attributes.id`) so a wildcard topic only matches payloads whose trimmed field value equals `match.value`. |
@@ -212,6 +192,7 @@ On startup:
 - `sensor_daily_rollups`: Per-`(device_id, day_date, metric)` configured-timezone day buckets (`day_date` = `YYYY-MM-DD`) with the same aggregate columns.
 - `meter_readings`: Raw cumulative meter readings (`ts` in UTC ISO-8601) and computed `delta` (`0.0` on initial reading or counter reset). Purged after `retention_days` (`database:` section).
 - `meter_hourly_rollups`, `meter_daily_rollups`, `meter_monthly_rollups`: Track `start_reading`, `end_reading`, and `consumption` across UTC hours, configured-timezone days, and configured-timezone months (`YYYY-MM`).
+- `meter_rolling_buckets`: 1 Minute bucket consumption values for past 14 days. Populated if `rolling_windows` is enabled for the meter.
 - Convenience SQL views: `v_sensor_readings` and `v_sensor_hourly_area`.
 
 ---

@@ -42,6 +42,8 @@ class MqttTelemetryWorker:
 
         self.stop_event = threading.Event()
         self.last_device_summary_ts: Dict[str, float] = {}
+        self.last_device_summary_payload: Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]] = {}
+        self.device_summary_specs: Dict[str, Dict[str, Any]] = {}
         self.last_rollup_state: Dict[str, Tuple[float, Dict[str, Any]]] = {}
         self.last_retention_check: float = 0.0
 
@@ -163,7 +165,8 @@ class MqttTelemetryWorker:
         if reading is None:
             return
 
-        self.db.record_meter(spec["device_id"], reading, now)
+        rolling_enabled = bool(spec.get("rolling_windows", False))
+        self.db.record_meter(spec["device_id"], reading, now, rolling_enabled=rolling_enabled)
 
         summary_topic = str(spec.get("summary_topic") or "").strip()
         if summary_topic:
@@ -177,6 +180,11 @@ class MqttTelemetryWorker:
             return
 
         rollups = self.db.get_meter_rollups(spec["device_id"], now)
+        rolling = (
+            self.db.get_meter_rolling_windows(spec["device_id"], now)
+            if spec.get("rolling_windows", False)
+            else {}
+        )
         cons_cfg = (spec.get("fields") or {}).get("consumption") or {}
 
         out_payload = {
@@ -185,11 +193,14 @@ class MqttTelemetryWorker:
             "reading": round(reading, 3),
             "unit": cons_cfg.get("unit", ""),
             **rollups,
+            **rolling,
             "updated_at": iso_utc(now),
         }
 
         self._publish_entry(spec, summary_topic, out_payload)
         self.last_device_summary_ts[summary_topic] = mono_now
+        self.device_summary_specs[summary_topic] = spec
+        self.last_device_summary_payload[summary_topic] = (spec, out_payload)
         log.debug("Published meter summary -> %s: %s", summary_topic, out_payload)
 
     def _maybe_publish_sensor_summary(
@@ -238,7 +249,24 @@ class MqttTelemetryWorker:
 
         self._publish_entry(spec, summary_topic, out_payload)
         self.last_device_summary_ts[summary_topic] = mono_now
+        self.device_summary_specs[summary_topic] = spec
+        self.last_device_summary_payload[summary_topic] = (spec, out_payload)
         log.debug("Published sensor summary -> %s: %s", summary_topic, out_payload)
+
+    def _heartbeat_device_summaries(self, mono_now: float) -> None:
+        now = utc_now()
+        for summary_topic, last_ts in list(self.last_device_summary_ts.items()):
+            if (mono_now - last_ts) < self.rollup_heartbeat_sec:
+                continue
+            cached = self.last_device_summary_payload.get(summary_topic)
+            if not cached:
+                continue
+            spec, prev_payload = cached
+            payload = dict(prev_payload)
+            payload["updated_at"] = iso_utc(now)
+            self._publish_entry(spec, summary_topic, payload)
+            self.last_device_summary_ts[summary_topic] = mono_now
+            log.debug("Heartbeat device summary -> %s", summary_topic)
 
     def _evaluate_area_rollups(self) -> None:
         rollups = self.cfg.get("rollups") or []
@@ -307,6 +335,7 @@ class MqttTelemetryWorker:
                 if now_mono >= next_rollup_at:
                     try:
                         self._evaluate_area_rollups()
+                        self._heartbeat_device_summaries(now_mono)
                         if (now_mono - self.last_retention_check) >= 86400:
                             self.db.purge_old_readings()
                             self.last_retention_check = now_mono

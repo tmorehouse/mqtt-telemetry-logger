@@ -18,6 +18,10 @@ def iso_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def minute_bucket_utc(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:00Z")
+
+
 def hour_bucket_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
 
@@ -254,7 +258,13 @@ class TelemetryDB:
             (eff_unit, new_n, new_avg, new_min, new_max, new_sum, device_id, bucket_val, metric),
         )
 
-    def record_meter(self, device_id: int, reading: float, now: datetime) -> None:
+    def record_meter(
+        self,
+        device_id: int,
+        reading: float,
+        now: datetime,
+        rolling_enabled: bool = False
+    ) -> None:
         ts_str = iso_utc(now)
         hr_str = hour_bucket_utc(now)
         day_str = self.day_bucket_local(now)
@@ -293,6 +303,18 @@ class TelemetryDB:
                     (device_id, bval, reading, reading, delta),
                 )
 
+            if rolling_enabled and delta > 0:
+                min_str = minute_bucket_utc(now)
+                self.conn.execute(
+                    """
+                    INSERT INTO meter_rolling_buckets (device_id, bucket_ts, consumption)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(device_id, bucket_ts) DO UPDATE SET
+                        consumption = ROUND(meter_rolling_buckets.consumption + excluded.consumption, 6)
+                    """,
+                    (device_id, min_str, delta),
+                )
+
     def get_meter_rollups(self, device_id: int, now: datetime) -> Dict[str, float]:
         hr_str = hour_bucket_utc(now)
         day_str = self.day_bucket_local(now)
@@ -312,9 +334,32 @@ class TelemetryDB:
         ).fetchone()
 
         return {
-            "hour_consumption": round(float(hr["consumption"]), 3) if hr else 0.0,
-            "day_consumption": round(float(dy["consumption"]), 3) if dy else 0.0,
-            "month_consumption": round(float(mo["consumption"]), 3) if mo else 0.0,
+            "current_hour": round(float(hr["consumption"]), 3) if hr else 0.0,
+            "current_day": round(float(dy["consumption"]), 3) if dy else 0.0,
+            "current_month": round(float(mo["consumption"]), 3) if mo else 0.0,
+        }
+
+    def get_meter_rolling_windows(self, device_id: int, now: datetime) -> Dict[str, float]:
+        utc_now_dt = now.astimezone(timezone.utc)
+        cut_1h = iso_utc(utc_now_dt - timedelta(hours=1))
+        cut_24h = iso_utc(utc_now_dt - timedelta(hours=24))
+        cut_7d = iso_utc(utc_now_dt - timedelta(days=7))
+
+        def _sum_since(cutoff: str) -> float:
+            row = self.conn.execute(
+                """
+                SELECT COALESCE(SUM(consumption), 0.0) AS total
+                FROM meter_rolling_buckets
+                WHERE device_id = ? AND bucket_ts > ?
+                """,
+                (device_id, cutoff),
+            ).fetchone()
+            return round(float(row["total"]), 3) if row else 0.0
+
+        return {
+            "rolling_1h": _sum_since(cut_1h),
+            "rolling_24h": _sum_since(cut_24h),
+            "rolling_7d": _sum_since(cut_7d),
         }
 
     def get_sensor_metric_rollups(
@@ -399,9 +444,12 @@ class TelemetryDB:
     def purge_old_readings(self) -> None:
         now = utc_now()
         raw_cutoff = iso_utc(now - timedelta(days=self.retention_days))
+        rolling_days = max(self.retention_days, 14)
+        rolling_cutoff = iso_utc(now - timedelta(days=rolling_days))
         with self.conn:
             s_del = self.conn.execute("DELETE FROM sensor_readings WHERE ts < ?", (raw_cutoff,)).rowcount
             m_del = self.conn.execute("DELETE FROM meter_readings WHERE ts < ?", (raw_cutoff,)).rowcount
+            mr_del = self.conn.execute("DELETE FROM meter_rolling_buckets WHERE bucket_ts <= ?", (rolling_cutoff,)).rowcount
 
             sh_del = mh_del = 0
             if self.hourly_retention_days > 0:
@@ -427,6 +475,8 @@ class TelemetryDB:
 
         if s_del or m_del:
             log.info("Raw retention purge (< %s): removed %d sensor rows, %d meter rows", raw_cutoff, s_del, m_del)
+        if mr_del:
+            log.info("Rolling bucket retention purge (%d days): removed %d rows", rolling_days, mr_del)
         if sh_del or mh_del:
             log.info(
                 "Hourly rollup retention purge (%d days): removed %d sensor rows, %d meter rows",

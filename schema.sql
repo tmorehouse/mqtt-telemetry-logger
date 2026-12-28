@@ -121,3 +121,14 @@ FROM sensor_hourly_rollups h
 JOIN devices d ON d.device_id = h.device_id
 WHERE d.category = 'sensor' AND d.area <> ''
 GROUP BY h.hour_ts, d.area, d.precision_tier, h.metric, h.unit;
+
+CREATE TABLE IF NOT EXISTS meter_rolling_buckets (
+    device_id       INTEGER NOT NULL REFERENCES devices(device_id) ON DELETE CASCADE,
+    bucket_ts       TEXT NOT NULL,              -- bucket start (UTC ISO), e.g. 1-min or 5-min
+    consumption     REAL NOT NULL DEFAULT 0.0,  -- non-negative odometer deltas in meter unit
+    PRIMARY KEY (device_id, bucket_ts)
+);
+
+CREATE INDEX IF NOT EXISTS idx_meter_rolling_buckets_dev_ts
+    ON meter_rolling_buckets(device_id, bucket_ts);
+

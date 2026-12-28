@@ -116,6 +116,10 @@ def load_and_validate_config(config_path: Path) -> Dict[str, Any]:
         st = str(entry.get("summary_topic") or "").strip()
         label = f"meter '{entry.get('name', entry['topic'])}'"
         _validate_entry_publish_opts(entry, label, st, proto_ver)
+        rolling_windows = entry.get("rolling_windows", False)
+        if not isinstance(rolling_windows, bool):
+            raise ValueError(f"Config error: {label} 'rolling_windows' must be a boolean (true/false).")
+        entry["rolling_windows"] = rolling_windows
         if st:
             publish_topics.append((label, st))
 
