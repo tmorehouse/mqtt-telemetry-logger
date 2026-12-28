@@ -136,7 +136,7 @@ Each item under `meters:` defines a cumulative counter source:
 | `name` | No | Human-readable device name stored in `devices.name` and exported to Sheets (defaults to `topic`). |
 | `meter_type` | No | Category label such as `gas`, `water`, or `electric` (`devices.meter_type`). |
 | `summary_topic` | No | Optional unique MQTT topic where throttled current reading + hourly/daily/monthly consumption summaries are published. Must be unique across all `sensors`, `meters`, and `rollups`, and must not contain `+`/`#` or collide with any ingest topic. |
-| `rolling_windows` | No | Boolean. If `True` enables the rolling 1 hour, 1 day and 7 day values. Defaults to `False` |
+| `rolling_windows` | No | Boolean. If `True` enables the rolling 1 hour, 1 day and 7 day values (defaults to `False`; requires `summary_topic`). |
 | `retain` | No | Per-entry boolean controlling the MQTT `RETAIN` flag on `summary_topic` (defaults to `true`; requires `summary_topic`). |
 | `expiry_seconds` | No | Optional positive integer setting the MQTT v5 `MessageExpiryInterval` (in seconds) on `summary_topic` so the broker automatically clears stale retained messages if publishing stops (requires `summary_topic` and `protocol_version: 5`). |
 | `match:` (`key`, `value`) | No | Optional JSON key filter (supports dot notation like `attributes.id`) so a wildcard topic only matches payloads whose trimmed field value equals `match.value`. |
