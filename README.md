@@ -174,6 +174,186 @@ Each item under `rollups:` aggregates live and period statistics across one or m
 
 ---
 
+## Summary Payload Examples
+
+### Meter Summary (`meters[].summary_topic`)
+
+Published at `home/telemetry/gas/summary` (throttled by `device_summary_throttle_sec` and refreshed on heartbeat). `rolling_1h`, `rolling_24h`, and `rolling_7d` are only included when `rolling_windows: true` on the meter entry:
+
+```json
+{
+  "name": "Natural Gas Meter",
+  "meter_type": "gas",
+  "reading": 8028.65,
+  "unit": "m3",
+  "current_hour": 0.0,
+  "current_day": 0.0,
+  "current_month": 204.25,
+  "rolling_1h": 0.0,
+  "rolling_24h": 5.25,
+  "rolling_7d": 5.25,
+  "updated_at": "2026-12-29T04:46:09Z"
+}
+```
+
+> The `rolling_*` fields are only present if the `rolling_window` meter config is set to `True` (per meter).
+
+### Sensor Summary (`sensors[].summary_topic`)
+
+Emits the latest normalized reading plus UTC-hour (`hour_*`) and configured-timezone day (`day_*`) aggregates for each ingested metric under `metrics`.
+
+Single-metric example (`home/telemetry/outdoor/wind/summary`):
+
+```json
+{
+  "name": "Outdoor LaCrosse Anemometer",
+  "area": "outside",
+  "metrics": {
+    "wind_speed": {
+      "value": 14.2,
+      "unit": "km/h",
+      "hour_avg": 20.48,
+      "hour_min": 14.2,
+      "hour_max": 28.7,
+      "hour_period_samples": 5,
+      "day_avg": 20.48,
+      "day_min": 14.2,
+      "day_max": 28.7,
+      "day_period_samples": 5
+    }
+  },
+  "updated_at": "2026-12-29T04:28:09Z"
+}
+```
+
+Multi-metric example (`home/telemetry/outdoor/meteo/summary`):
+
+```json
+{
+  "name": "Outdoor Open-Meteo",
+  "area": "outside",
+  "metrics": {
+    "temperature": {
+      "value": 5.8,
+      "unit": "C",
+      "hour_avg": 5.8,
+      "hour_min": 5.8,
+      "hour_max": 5.8,
+      "hour_period_samples": 2,
+      "day_avg": 5.8,
+      "day_min": 5.8,
+      "day_max": 5.8,
+      "day_period_samples": 2
+    },
+    "humidity": {
+      "value": 91.0,
+      "unit": "%",
+      "hour_avg": 91.0,
+      "hour_min": 91.0,
+      "hour_max": 91.0,
+      "hour_period_samples": 2,
+      "day_avg": 91.0,
+      "day_min": 91.0,
+      "day_max": 91.0,
+      "day_period_samples": 2
+    },
+    "precipitation": {
+      "value": 0.5,
+      "unit": "mm",
+      "hour_avg": 0.8,
+      "hour_min": 0.5,
+      "hour_max": 1.1,
+      "hour_period_samples": 2,
+      "day_avg": 0.8,
+      "day_min": 0.5,
+      "day_max": 1.1,
+      "day_period_samples": 2
+    },
+    "rain": {
+      "value": 0.5,
+      "unit": "mm",
+      "hour_avg": 0.8,
+      "hour_min": 0.5,
+      "hour_max": 1.1,
+      "hour_period_samples": 2,
+      "day_avg": 0.8,
+      "day_min": 0.5,
+      "day_max": 1.1,
+      "day_period_samples": 2
+    },
+    "snowfall": {
+      "value": 0.0,
+      "unit": "mm",
+      "hour_avg": 0.0,
+      "hour_min": 0.0,
+      "hour_max": 0.0,
+      "hour_period_samples": 2,
+      "day_avg": 0.0,
+      "day_min": 0.0,
+      "day_max": 0.0,
+      "day_period_samples": 2
+    },
+    "atmos_pressure": {
+      "value": 1015.6,
+      "unit": "hPa",
+      "hour_avg": 1016.0,
+      "hour_min": 1015.6,
+      "hour_max": 1016.4,
+      "hour_period_samples": 2,
+      "day_avg": 1016.0,
+      "day_min": 1015.6,
+      "day_max": 1016.4,
+      "day_period_samples": 2
+    },
+    "uv_index": {
+      "value": 0.0,
+      "hour_avg": 0.0,
+      "hour_min": 0.0,
+      "hour_max": 0.0,
+      "hour_period_samples": 2,
+      "day_avg": 0.0,
+      "day_min": 0.0,
+      "day_max": 0.0,
+      "day_period_samples": 2
+    },
+    "radiation": {
+      "value": 0.0,
+      "unit": "W/m2",
+      "hour_avg": 0.0,
+      "hour_min": 0.0,
+      "hour_max": 0.0,
+      "hour_period_samples": 2,
+      "day_avg": 0.0,
+      "day_min": 0.0,
+      "day_max": 0.0,
+      "day_period_samples": 2
+    }
+  },
+  "updated_at": "2026-12-29T04:23:38Z"
+}
+```
+
+### Grouping / Area Rollup Summary (`rollups[].summary_topic`)
+
+Published at `home/telemetry/outdoor/summary` whenever rounded values or `sensor_count` change, or when `rollup_heartbeat_sec` elapses:
+
+```json
+{
+  "name": "Outdoor Weather",
+  "areas": ["outside"],
+  "sensor_count": 2,
+  "temperature": 5.5,
+  "humidity": 91.5,
+  "day_temp_min": 5.2,
+  "day_temp_max": 5.4,
+  "day_humidity_min": 88.0,
+  "day_humidity_max": 89.0,
+  "updated_at": "2026-12-29T04:29:31Z"
+}
+```
+
+---
+
 ## Part 1: Telemetry Logger (`telemetry-logger.py`)
 
 ### Startup & Validation Flow

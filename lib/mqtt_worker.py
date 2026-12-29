@@ -227,7 +227,6 @@ class MqttTelemetryWorker:
                 entry["hour_avg"] = round(float(hr_row["val_avg"]), 2)
                 entry["hour_min"] = round(float(hr_row["val_min"]), 2)
                 entry["hour_max"] = round(float(hr_row["val_max"]), 2)
-                entry["hour_sum"] = round(float(hr_row["val_sum"]), 2)
                 entry["hour_period_samples"] = int(hr_row["sample_count"])
 
             dy_row = dy_map.get(metric_name)
@@ -235,7 +234,6 @@ class MqttTelemetryWorker:
                 entry["day_avg"] = round(float(dy_row["val_avg"]), 2)
                 entry["day_min"] = round(float(dy_row["val_min"]), 2)
                 entry["day_max"] = round(float(dy_row["val_max"]), 2)
-                entry["day_sum"] = round(float(dy_row["val_sum"]), 2)
                 entry["day_period_samples"] = int(dy_row["sample_count"])
 
             metrics_summary[metric_name] = entry
